@@ -1,0 +1,80 @@
+# Install the released CLIs the way users do, from this repo on GitHub, and run them.
+#   Homebrew: macOS Apple silicon, macOS Intel, Linux x64   (brew tap crossly-dev/tap; brew install; brew test)
+#   Scoop:    Windows x64                                   (scoop bucket add crossly <this repo>; scoop install)
+# Called by release.yml after the manifests are pushed; also runnable by hand and weekly, so a broken tap shows up.
+name: install-test
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '7 9 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  brew:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, macos-15-intel, ubuntu-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+    steps:
+      - name: brew on PATH (Linux)
+        if: runner.os == 'Linux'
+        run: echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
+      - name: tap and install
+        run: |
+          brew tap crossly-dev/tap
+          for f in $(ls "$(brew --repository crossly-dev/tap)/Formula" | sed 's/\.rb$//'); do
+            echo "::group::brew install $f"
+            brew install "crossly-dev/tap/$f"
+            brew test "crossly-dev/tap/$f"
+            echo "::endgroup::"
+          done
+      - name: run
+        run: |
+          set -x
+          crossly --version
+          crossly --help | head -20
+          crossly-buyer --version
+          test "$(crossly --version)" = "$(brew info --json=v2 crossly-dev/tap/crossly | jq -r '.formulae[0].versions.stable')"
+
+  scoop:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: install scoop
+        shell: pwsh
+        run: |
+          Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
+          Invoke-Expression "& {$(Invoke-RestMethod https://get.scoop.sh)} -RunAsAdmin"
+          "$env:USERPROFILE\scoop\shims" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: bucket add and install
+        shell: pwsh
+        run: |
+          scoop bucket add crossly https://github.com/${{ github.repository }}
+          $apps = Get-ChildItem "$env:USERPROFILE\scoop\buckets\crossly\bucket\*.json" | ForEach-Object { $_.BaseName }
+          foreach ($app in $apps) {
+            scoop install "crossly/$app"
+            if ($LASTEXITCODE -ne 0) { throw "scoop install $app failed" }
+          }
+          scoop list
+      - name: run
+        shell: pwsh
+        run: |
+          $v = crossly --version
+          Write-Host "crossly --version -> $v"
+          $want = (Get-Content "$env:USERPROFILE\scoop\buckets\crossly\bucket\crossly.json" | ConvertFrom-Json).version
+          if ($v -ne $want) { throw "crossly --version printed '$v', the manifest says '$want'" }
+          crossly --help | Select-Object -First 20
+          if ($LASTEXITCODE -ne 0) { throw "crossly --help exited $LASTEXITCODE" }
+          $b = crossly-buyer --version
+          Write-Host "crossly-buyer --version -> $b"
+          if (-not $b) { throw "crossly-buyer printed nothing" }

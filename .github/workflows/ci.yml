@@ -1,0 +1,75 @@
+# Checks on every push and pull request:
+#   - the manifests are exactly what scripts/render-manifests.mjs makes from the releases (no hand edits, no drift)
+#   - Homebrew style + audit on the formulae, Scoop manifests parse and point at real assets
+#   - a test build of every CLI for linux-x64 (compile + verify), so a change to build.mjs is caught before a release
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  manifests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: manifests match the releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/render-manifests.mjs
+          git status --short
+          git diff --exit-code -- Formula bucket winget
+      - name: scoop manifests point at downloadable assets
+        run: |
+          for m in bucket/*.json; do
+            [ -e "$m" ] || continue
+            url=$(jq -r '.architecture["64bit"].url' "$m"); hash=$(jq -r '.architecture["64bit"].hash' "$m")
+            curl -fsSL -o asset.zip "$url"
+            echo "$hash  asset.zip" | sha256sum -c -
+          done
+
+  brew-style:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - name: style and audit
+        run: |
+          ls Formula/*.rb >/dev/null 2>&1 || { echo "no formulae yet"; exit 0; }
+          brew tap-new --no-git crossly-ci/local >/dev/null
+          cp Formula/*.rb "$(brew --repository crossly-ci/local)/Formula/"
+          brew style crossly-ci/local
+          for f in Formula/*.rb; do brew audit --formula "crossly-ci/local/$(basename "$f" .rb)"; done
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [crossly, crossly-buyer]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: build and verify (current npm version)
+        run: |
+          npm_name=$(jq -r --arg t "${{ matrix.tool }}" '.tools[] | select(.name == $t) | .npm' tools.json)
+          version=$(npm view "$npm_name" version)
+          node scripts/build.mjs --tool "${{ matrix.tool }}" --version "$version" --target linux-x64 --out dist

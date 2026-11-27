@@ -1,0 +1,110 @@
+# Crossly tap: single-binary CLIs for Homebrew, Scoop and winget
+
+[![release](https://github.com/crossly-dev/homebrew-tap/actions/workflows/release.yml/badge.svg)](https://github.com/crossly-dev/homebrew-tap/actions/workflows/release.yml) [![install-test](https://github.com/crossly-dev/homebrew-tap/actions/workflows/install-test.yml/badge.svg)](https://github.com/crossly-dev/homebrew-tap/actions/workflows/install-test.yml) [![ci](https://github.com/crossly-dev/homebrew-tap/actions/workflows/ci.yml/badge.svg)](https://github.com/crossly-dev/homebrew-tap/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@crossly/cli?label=%40crossly%2Fcli)](https://www.npmjs.com/package/@crossly/cli) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+The [Crossly](https://crossly.net) command-line tools as single-file executables: no Node.js needed.
+
+| command | npm package | for |
+|---|---|---|
+| `crossly` | [`@crossly/cli`](https://www.npmjs.com/package/@crossly/cli) | your store: listings, crossposting, inventory, orders (a seller token) |
+| `crossly-buyer` | [`@crossly/buyer-cli`](https://www.npmjs.com/package/@crossly/buyer-cli) | shopping: cart, orders, wishlists, offers, cashback (a buyer token) |
+
+## Install
+
+**Homebrew** (macOS Apple silicon + Intel, Linux x64 + arm64):
+
+```sh
+brew install crossly-dev/tap/crossly
+brew install crossly-dev/tap/crossly-buyer
+```
+
+**Scoop** (Windows x64). The bucket is this same repository:
+
+```powershell
+scoop bucket add crossly https://github.com/crossly-dev/homebrew-tap
+scoop install crossly/crossly
+scoop install crossly/crossly-buyer
+```
+
+**Direct download**: every [release](https://github.com/crossly-dev/homebrew-tap/releases) has
+`crossly-<version>-<os>-<arch>.tar.gz` (`.zip` for Windows) for `darwin-arm64`, `darwin-x64`, `linux-x64`,
+`linux-arm64` and `windows-x64`, plus `SHA256SUMS`.
+
+```sh
+v=0.2.0; curl -fsSL "https://github.com/crossly-dev/homebrew-tap/releases/download/crossly-v$v/crossly-$v-linux-x64.tar.gz" | tar xz crossly
+./crossly --version
+```
+
+**npm** (needs Node 18+): `npm install -g @crossly/cli`. Same CLI; the binaries here are built from exactly that
+package.
+
+Then `crossly login` (or set `CROSSLY_PAT`) and `crossly --help`.
+
+## Verify a download
+
+```sh
+gh attestation verify crossly-0.2.0-darwin-arm64.tar.gz --repo crossly-dev/homebrew-tap
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+The attestation proves the archive was built by this repository's
+[release workflow](.github/workflows/release.yml) on GitHub-hosted runners, from the commit it names.
+
+## How releases happen
+
+A [daily workflow](.github/workflows/release.yml) (also on dispatch):
+
+1. **Check npm.** For each CLI in [`tools.json`](tools.json), npm's `latest` version without a `<name>-v<version>`
+   release here gets built.
+2. **Build natively, per target.** On `ubuntu-latest` (linux-x64), `ubuntu-24.04-arm` (linux-arm64), `macos-15-intel`
+   (darwin-x64), `macos-latest` (darwin-arm64) and `windows-latest` (windows-x64): install the package from npm,
+   `bun build --compile` it, ad-hoc codesign on macOS, then **run it on that OS**: `--version` must print the npm
+   version and `--help` must print exactly what the npm package prints under Node, with the same exit code.
+3. **Release.** `SHA256SUMS`, SLSA build provenance for every archive (`actions/attest-build-provenance`), and a
+   GitHub Release.
+4. **Manifests.** [`scripts/render-manifests.mjs`](scripts/render-manifests.mjs) writes `Formula/*.rb`,
+   `bucket/*.json` and `winget/manifests/…` from the releases and commits them.
+5. **Install test.** [`install-test.yml`](.github/workflows/install-test.yml) installs from this repo on GitHub the way
+   users do (`brew install` on macOS arm64, macOS Intel and Linux; `scoop install` on Windows) and runs the CLIs.
+
+### Why one repo for Homebrew and Scoop
+
+Every step uses only this repository's own `GITHUB_TOKEN`: it can create releases and push commits **here**, but
+not to any other repository. A separate `crossly-dev/scoop-bucket` repo would need a stored personal access token or
+a GitHub App key to update from this workflow (or a second, duplicated build pipeline). Scoop reads manifests from a
+`bucket/` directory of any git repository, and Homebrew reads `Formula/` from a repo named `homebrew-<tap>`, so
+both live here and no long-lived credential exists anywhere.
+
+## winget
+
+The manifests in [`winget/manifests/`](winget/manifests) are generated for each release but submitted by hand,
+because a submission is a pull request to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) from a
+fork, which needs a personal token this repo deliberately does not hold:
+
+```powershell
+winget install wingetcreate
+wingetcreate submit --token <your GitHub token> winget/manifests/c/Crossly/CLI/0.2.0
+# or validate first
+winget validate --manifest winget/manifests/c/Crossly/CLI/0.2.0
+```
+
+Package identifiers: `Crossly.CLI` (`crossly`) and `Crossly.BuyerCLI` (`crossly-buyer`). Once merged:
+`winget install Crossly.CLI`.
+
+## Layout
+
+| path | |
+|---|---|
+| `tools.json` | the CLIs and the five targets (runner, bun target, archive type) |
+| `scripts/check-npm.mjs` | which npm versions are not released yet |
+| `scripts/build.mjs` | install from npm, compile, sign, verify against Node, archive |
+| `scripts/render-manifests.mjs` | Homebrew formulae, Scoop and winget manifests from the releases |
+| `Formula/`, `bucket/`, `winget/` | generated; edits are overwritten by the next release |
+
+The CLIs' source is [crossly-dev/crossly-cli](https://github.com/crossly-dev/crossly-cli); report CLI bugs there and
+packaging bugs here. Security reports:
+[private vulnerability reporting](https://github.com/crossly-dev/homebrew-tap/security/advisories/new).
+
+## License
+
+[MIT](LICENSE)

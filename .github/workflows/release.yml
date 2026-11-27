@@ -1,0 +1,178 @@
+# Build the Crossly CLIs from npm into single-file executables, release them with signed build provenance, and update
+# this repo's Homebrew formulae, Scoop manifests and winget manifests: all with this repository's own GITHUB_TOKEN.
+#
+# Daily and on dispatch: scripts/check-npm.mjs lists each tools.json CLI whose npm `latest` has no <name>-v<version>
+# release here. Each is compiled with `bun build --compile` NATIVELY on its own runner OS (5 targets) and verified
+# there (--version, and --help output identical to the npm package under Node). Then: SHA256SUMS + attestations +
+# GitHub Release, manifests rendered from the releases and committed, and the real installs tested
+# (brew on macOS arm64/x64 + Linux, scoop on Windows).
+name: release
+
+on:
+  schedule:
+    - cron: '41 7 * * *'
+  workflow_dispatch:
+    inputs:
+      tool:
+        description: Which CLI
+        type: choice
+        options: [all, crossly, crossly-buyer]
+        default: all
+      force:
+        description: Rebuild the current npm version even if it is already released (replaces the assets)
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      builds: ${{ steps.check.outputs.builds }}
+      any: ${{ steps.check.outputs.any }}
+      targets: ${{ steps.targets.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ONLY: ${{ inputs.tool || 'all' }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+        run: node scripts/check-npm.mjs
+      - id: targets
+        run: echo "targets=$(node -p 'JSON.stringify(require("./tools.json").targets)')" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.any == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: ${{ fromJSON(needs.check.outputs.builds) }}
+        target: ${{ fromJSON(needs.check.outputs.targets) }}
+    name: build ${{ matrix.tool.name }} ${{ matrix.target.id }}
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: build and verify
+        shell: bash
+        run: node scripts/build.mjs --tool "${{ matrix.tool.name }}" --version "${{ matrix.tool.version }}" --target "${{ matrix.target.id }}" --out dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.tool.name }}-${{ matrix.target.id }}
+          path: dist/
+          retention-days: 30
+          if-no-files-found: error
+
+  publish:
+    needs: [check, build]
+    strategy:
+      matrix:
+        tool: ${{ fromJSON(needs.check.outputs.builds) }}
+    name: release ${{ matrix.tool.tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ matrix.tool.name }}-*
+          merge-multiple: true
+          path: dist
+      - name: checksums
+        working-directory: dist
+        run: |
+          ls -la
+          cat ./*.sha256 | sort -k2 > SHA256SUMS
+          rm ./*.sha256
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+      # gh attestation verify <archive> --repo crossly-dev/homebrew-tap
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.tool.tag }}
+          NAME: ${{ matrix.tool.name }}
+          NPM: ${{ matrix.tool.npm }}
+          VERSION: ${{ matrix.tool.version }}
+          BIN: ${{ matrix.tool.bin }}
+          REBUILD: ${{ matrix.tool.rebuild }}
+        run: |
+          cat > notes.md <<EOF
+          Single-file executables of [\`$NPM@$VERSION\`](https://www.npmjs.com/package/$NPM/v/$VERSION), built with \`bun build --compile\` on each target's own OS and checked there: \`$BIN --version\` prints \`$VERSION\` and \`$BIN --help\` matches the npm package under Node byte for byte. No Node.js needed to run them.
+
+          | platform | file |
+          |---|---|
+          | macOS Apple silicon | \`$NAME-$VERSION-darwin-arm64.tar.gz\` |
+          | macOS Intel | \`$NAME-$VERSION-darwin-x64.tar.gz\` |
+          | Linux x64 | \`$NAME-$VERSION-linux-x64.tar.gz\` |
+          | Linux arm64 | \`$NAME-$VERSION-linux-arm64.tar.gz\` |
+          | Windows x64 | \`$NAME-$VERSION-windows-x64.zip\` |
+
+          Install: \`brew install crossly-dev/tap/$NAME\` · \`scoop bucket add crossly https://github.com/crossly-dev/homebrew-tap && scoop install crossly/$NAME\`
+
+          Verify a download: \`gh attestation verify $NAME-$VERSION-linux-x64.tar.gz --repo $GITHUB_REPOSITORY\` and \`sha256sum -c SHA256SUMS --ignore-missing\`.
+          EOF
+          sed -i 's/^          //' notes.md
+          if [ "$REBUILD" = "true" ]; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "$NAME $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
+          fi
+
+  manifests:
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: render from the releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/render-manifests.mjs
+      - name: commit
+        run: |
+          git add Formula bucket winget
+          if git diff --cached --quiet; then echo "manifests already current"; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -m "Update manifests: ${{ join(fromJSON(needs.check.outputs.builds).*.tag, ', ') }}"
+          git push origin HEAD:main
+
+  install-test:
+    needs: manifests
+    uses: ./.github/workflows/install-test.yml
