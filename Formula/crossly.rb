@@ -8,22 +8,22 @@ class Crossly < Formula
   on_macos do
     on_arm do
       url "https://github.com/crossly-dev/homebrew-tap/releases/download/crossly-v0.2.0/crossly-0.2.0-darwin-arm64.tar.gz"
-      sha256 "e297fac9dc85487b3e326f2343cab4de91480eb5c63cae5faba903bd01d07d66"
+      sha256 "c9db0b0800f035ca683729f1cacbcea0b82211016e3a7657b4d8ef3ae83e6dc3"
     end
     on_intel do
       url "https://github.com/crossly-dev/homebrew-tap/releases/download/crossly-v0.2.0/crossly-0.2.0-darwin-x64.tar.gz"
-      sha256 "271044df464bc76bc941495ad503fbf1898eda80303051f1bebb150ecbde588c"
+      sha256 "25b5746e2a348001cef2003e25c301ea6b408739760cb6aa4bb2c8d9754ecf87"
     end
   end
 
   on_linux do
     on_arm do
       url "https://github.com/crossly-dev/homebrew-tap/releases/download/crossly-v0.2.0/crossly-0.2.0-linux-arm64.tar.gz"
-      sha256 "aabb589a387df2a62b1c210fcbdfbcbd642d5e63c7d557ae347cabeb6000aa1f"
+      sha256 "5ee98edd61915a4a89b287bde35e9470bcebca9c0657e52bb70bc77fdf4a602e"
     end
     on_intel do
       url "https://github.com/crossly-dev/homebrew-tap/releases/download/crossly-v0.2.0/crossly-0.2.0-linux-x64.tar.gz"
-      sha256 "9c2c143545b0a343fc6a0e9df57899231535fee9e6744138f5391977290f0a03"
+      sha256 "b03ba869a3e64c59b2ceb1078bed7a4f44f5fe8dc2d5faa74df55fec9624a605"
     end
   end
 
