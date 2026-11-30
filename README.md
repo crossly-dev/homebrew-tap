@@ -105,6 +105,12 @@ The CLIs' source is [crossly-dev/crossly-cli](https://github.com/crossly-dev/cro
 packaging bugs here. Security reports:
 [private vulnerability reporting](https://github.com/crossly-dev/homebrew-tap/security/advisories/new).
 
+## Links
+
+- [Create a free Crossly account](https://crossly.net/register)
+- [CLI guide](https://crossly.net/docs/api-cli)
+- [All Crossly developer tools](https://github.com/crossly-dev)
+
 ## License
 
 [MIT](LICENSE)
