@@ -232,7 +232,7 @@ jobs:
             Write-Host $pushed
             if ($code -and $pushed -match '409|Conflict|already exists') { Write-Host "::notice::$name $version is already on Chocolatey; not pushed again"; continue }
             if ($code) { throw "choco push $name $version failed" }
-            Write-Host "::notice::pushed $name $version: https://community.chocolatey.org/packages/$name/$version (automated validation, verification, then human moderation)"
+            Write-Host "::notice::pushed $name ${version}: https://community.chocolatey.org/packages/$name/$version (automated validation, verification, then human moderation)"
           }
 
   install-test:
