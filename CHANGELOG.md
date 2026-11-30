@@ -13,3 +13,6 @@ package and [crossly-dev/crossly-cli](https://github.com/crossly-dev/crossly-cli
 - Homebrew formulae, Scoop manifests (bucket in this repo) and winget manifests rendered from the releases; install
   tested with `brew` on macOS arm64/Intel and Linux and with `scoop` on Windows.
 - SHA256SUMS and SLSA build provenance for every archive.
+- Chocolatey packages `crossly` and `crossly-buyer` (download-on-install from the release zip, SHA256-checked),
+  rendered with the other manifests and pushed to the community repository by the release workflow
+  (`vars.PUBLISH_CHOCO`, secret `CHOCO_API_KEY`; `choco_only` dispatch pushes the current releases).

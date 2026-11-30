@@ -1,5 +1,7 @@
 # Build the Crossly CLIs from npm into single-file executables, release them with signed build provenance, and update
 # this repo's Homebrew formulae, Scoop manifests and winget manifests: all with this repository's own GITHUB_TOKEN.
+# When vars.PUBLISH_CHOCO is 'true', each release is also packed and pushed to the Chocolatey community repository
+# (secret CHOCO_API_KEY); dispatch with choco_only to push the current releases without building.
 #
 # Daily and on dispatch: scripts/check-npm.mjs lists each tools.json CLI whose npm `latest` has no <name>-v<version>
 # release here. Each is compiled with `bun build --compile` NATIVELY on its own runner OS (5 targets) and verified
@@ -20,6 +22,10 @@ on:
         default: all
       force:
         description: Rebuild the current npm version even if it is already released (replaces the assets)
+        type: boolean
+        default: false
+      choco_only:
+        description: Build nothing; pack and push the chocolatey/ packages as committed (the current releases) to Chocolatey
         type: boolean
         default: false
 
@@ -54,7 +60,7 @@ jobs:
 
   build:
     needs: check
-    if: needs.check.outputs.any == 'true'
+    if: needs.check.outputs.any == 'true' && !inputs.choco_only
     strategy:
       fail-fast: false
       matrix:
@@ -166,12 +172,68 @@ jobs:
         run: node scripts/render-manifests.mjs
       - name: commit
         run: |
-          git add Formula bucket winget
+          git add Formula bucket winget chocolatey
           if git diff --cached --quiet; then echo "manifests already current"; exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -q -m "Update manifests: ${{ join(fromJSON(needs.check.outputs.builds).*.tag, ', ') }}"
           git push origin HEAD:main
+
+  # Chocolatey community repository (https://community.chocolatey.org/packages/<name>). Runs when vars.PUBLISH_CHOCO is
+  # 'true': after a release (the tools just released, from the freshly committed chocolatey/ folder), or on dispatch
+  # with choco_only (the selected tools at their current release). Each package is installed from the local .nupkg
+  # first, so a bad URL or checksum never reaches the moderation queue. Chocolatey never accepts the same version
+  # twice: a version already pushed is reported and skipped (a `force` rebuild of a released version therefore needs a
+  # new npm version to reach Chocolatey).
+  chocolatey:
+    needs: [check, manifests]
+    if: >-
+      always() && vars.PUBLISH_CHOCO == 'true' && needs.check.result == 'success' &&
+      (inputs.choco_only || needs.manifests.result == 'success')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: pack, install-test, push
+        shell: pwsh
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+          CHOCO_ONLY: ${{ inputs.choco_only && 'true' || 'false' }}
+          TOOL: ${{ inputs.tool || 'all' }}
+          BUILDS: ${{ needs.check.outputs.builds }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:CHOCO_API_KEY) { throw 'secret CHOCO_API_KEY is not set' }
+          if ($env:CHOCO_ONLY -eq 'true') {
+            $names = (Get-Content tools.json -Raw | ConvertFrom-Json).tools.name | Where-Object { $env:TOOL -eq 'all' -or $_ -eq $env:TOOL }
+          } else {
+            $names = ($env:BUILDS | ConvertFrom-Json).name
+          }
+          New-Item -ItemType Directory -Force out | Out-Null
+          foreach ($name in $names) {
+            $nuspec = "chocolatey/$name/$name.nuspec"
+            if (-not (Test-Path $nuspec)) { Write-Host "$name has no Chocolatey package yet"; continue }
+            $version = ([xml](Get-Content $nuspec -Raw)).package.metadata.version
+            choco pack $nuspec --outputdirectory out --no-progress
+            if ($LASTEXITCODE) { throw "choco pack $name failed" }
+            $nupkg = "out/$name.$version.nupkg"
+
+            choco install $name --version $version --source "$PWD\out" -y --no-progress
+            if ($LASTEXITCODE) { throw "choco install $name failed" }
+            $got = (& $name --version | Out-String).Trim()
+            if ($got -ne $version) { throw "$name --version printed '$got', expected $version" }
+            choco uninstall $name -y --no-progress
+            if ($LASTEXITCODE) { throw "choco uninstall $name failed" }
+
+            $pushed = choco push $nupkg --source https://push.chocolatey.org/ --api-key $env:CHOCO_API_KEY 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            Write-Host $pushed
+            if ($code -and $pushed -match '409|Conflict|already exists') { Write-Host "::notice::$name $version is already on Chocolatey; not pushed again"; continue }
+            if ($code) { throw "choco push $name $version failed" }
+            Write-Host "::notice::pushed $name $version: https://community.chocolatey.org/packages/$name/$version (automated validation, verification, then human moderation)"
+          }
 
   install-test:
     needs: manifests

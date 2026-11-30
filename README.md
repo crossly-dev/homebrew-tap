@@ -1,4 +1,4 @@
-# Crossly tap: single-binary CLIs for Homebrew, Scoop and winget
+# Crossly tap: single-binary CLIs for Homebrew, Scoop, Chocolatey and winget
 
 [![release](https://github.com/crossly-dev/homebrew-tap/actions/workflows/release.yml/badge.svg)](https://github.com/crossly-dev/homebrew-tap/actions/workflows/release.yml) [![install-test](https://github.com/crossly-dev/homebrew-tap/actions/workflows/install-test.yml/badge.svg)](https://github.com/crossly-dev/homebrew-tap/actions/workflows/install-test.yml) [![ci](https://github.com/crossly-dev/homebrew-tap/actions/workflows/ci.yml/badge.svg)](https://github.com/crossly-dev/homebrew-tap/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@crossly/cli?label=%40crossly%2Fcli)](https://www.npmjs.com/package/@crossly/cli) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -24,6 +24,13 @@ brew install crossly-dev/tap/crossly-buyer
 scoop bucket add crossly https://github.com/crossly-dev/homebrew-tap
 scoop install crossly/crossly
 scoop install crossly/crossly-buyer
+```
+
+**Chocolatey** (Windows x64), once the community moderators approve each version:
+
+```powershell
+choco install crossly
+choco install crossly-buyer
 ```
 
 **Direct download**: every [release](https://github.com/crossly-dev/homebrew-tap/releases) has
@@ -91,6 +98,16 @@ winget validate --manifest winget/manifests/c/Crossly/CLI/0.2.0
 Package identifiers: `Crossly.CLI` (`crossly`) and `Crossly.BuyerCLI` (`crossly-buyer`). Once merged:
 `winget install Crossly.CLI`.
 
+## Chocolatey
+
+[`chocolatey/<name>/`](chocolatey) holds a download-on-install package per CLI (nuspec + `tools/chocolateyinstall.ps1`
+with the release zip's URL and SHA256; no binary is embedded), rendered from the releases like the other manifests.
+When the repository variable `PUBLISH_CHOCO` is `true`, the release workflow packs each newly released CLI on
+`windows-latest`, installs it from the local `.nupkg` and checks `--version`, then pushes it to
+[community.chocolatey.org](https://community.chocolatey.org/packages/crossly) with the `CHOCO_API_KEY` secret.
+Every version then goes through Chocolatey's automated validation and verification and a human moderator before it is
+listed. To push the current releases without building: run the release workflow with `choco_only`.
+
 ## Layout
 
 | path | |
@@ -98,8 +115,8 @@ Package identifiers: `Crossly.CLI` (`crossly`) and `Crossly.BuyerCLI` (`crossly-
 | `tools.json` | the CLIs and the five targets (runner, bun target, archive type) |
 | `scripts/check-npm.mjs` | which npm versions are not released yet |
 | `scripts/build.mjs` | install from npm, compile, sign, verify against Node, archive |
-| `scripts/render-manifests.mjs` | Homebrew formulae, Scoop and winget manifests from the releases |
-| `Formula/`, `bucket/`, `winget/` | generated; edits are overwritten by the next release |
+| `scripts/render-manifests.mjs` | Homebrew formulae, Scoop, winget and Chocolatey manifests from the releases |
+| `Formula/`, `bucket/`, `winget/`, `chocolatey/` | generated; edits are overwritten by the next release |
 
 The CLIs' source is [crossly-dev/crossly-cli](https://github.com/crossly-dev/crossly-cli); report CLI bugs there and
 packaging bugs here. Security reports:

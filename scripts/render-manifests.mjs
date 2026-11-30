@@ -9,6 +9,7 @@
  *   Formula/<name>.rb                                           Homebrew (macOS arm64/x64, Linux arm64/x64)
  *   bucket/<name>.json                                          Scoop (Windows x64)
  *   winget/manifests/c/Crossly/<Id>/<version>/*.yaml            winget, submitted by hand (see README)
+ *   chocolatey/<name>/<name>.nuspec + tools/chocolateyinstall.ps1   Chocolatey, pushed by release.yml
  *
  * Idempotent: the output depends only on the releases, so CI can re-run it and `git diff --exit-code`.
  */
@@ -142,7 +143,61 @@ end
     join(dir, `${id}.locale.en-US.yaml`),
     `# ${header}\n${schema('defaultLocale')}\nPackageIdentifier: ${id}\nPackageVersion: ${version}\nPackageLocale: en-US\nPublisher: Crossly\nPublisherUrl: https://crossly.net\nPackageName: ${t.name}\nPackageUrl: https://github.com/${repo}\nLicense: MIT\nLicenseUrl: https://github.com/${repo}/blob/main/LICENSE\nShortDescription: ${t.description}\nMoniker: ${t.bin}\nTags:\n  - crossly\n  - cli\n  - reseller\n  - ecommerce\nReleaseNotesUrl: https://github.com/${repo}/releases/tag/${tag}\nManifestType: defaultLocale\nManifestVersion: 1.10.0\n`,
   );
-  console.log(`${t.name}: ${tag} -> Formula/${t.name}.rb, bucket/${t.name}.json, winget ${id} ${version}`);
+  // ── Chocolatey (community repository; packed and pushed by release.yml) ──
+  // Download-on-install: the package holds no binary, only the release URL and its SHA256. Chocolatey shims the
+  // extracted exe automatically and removes the package folder on uninstall, so no uninstall script is needed.
+  const xml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const cdir = join(ROOT, 'chocolatey', t.name);
+  mkdirSync(join(cdir, 'tools'), { recursive: true });
+  const npmUrl = `https://www.npmjs.com/package/${t.npm}/v/${version}`;
+  writeFileSync(
+    join(cdir, `${t.name}.nuspec`),
+    `<?xml version="1.0" encoding="utf-8"?>
+<!-- ${header} -->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>${t.name}</id>
+    <version>${version}</version>
+    <title>${xml(t.title)}</title>
+    <authors>Crossly</authors>
+    <owners>crossly</owners>
+    <copyright>Copyright (c) 2026 Crossly</copyright>
+    <projectUrl>${t.homepage}</projectUrl>
+    <packageSourceUrl>https://github.com/${repo}/tree/main/chocolatey/${t.name}</packageSourceUrl>
+    <projectSourceUrl>${t.source}</projectSourceUrl>
+    <docsUrl>https://crossly.net/docs</docsUrl>
+    <bugTrackerUrl>https://github.com/crossly-dev/crossly-cli/issues</bugTrackerUrl>
+    <licenseUrl>https://github.com/${repo}/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <iconUrl>https://crossly.net/logo.png</iconUrl>
+    <tags>${[...new Set([t.name, 'crossly', 'cli', 'reseller', 'crosslisting', 'ecommerce', 'marketplace'])].join(' ')}</tags>
+    <summary>${xml(t.description)}</summary>
+    <description>${xml(t.details.join('\n'))}</description>
+    <releaseNotes>${xml(`${t.title} ${version}: built from ${t.npm}@${version} (${npmUrl}).\nRelease, checksums and build provenance: https://github.com/${repo}/releases/tag/${tag}`)}</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\\**" target="tools" />
+  </files>
+</package>
+`,
+  );
+  writeFileSync(
+    join(cdir, 'tools', 'chocolateyinstall.ps1'),
+    `$ErrorActionPreference = 'Stop'
+$toolsDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
+
+$packageArgs = @{
+  packageName    = $env:ChocolateyPackageName
+  unzipLocation  = $toolsDir
+  url64bit       = '${dl(tag, file('windows-x64'))}'
+  checksum64     = '${need('windows-x64')}'
+  checksumType64 = 'sha256'
+}
+
+Install-ChocolateyZipPackage @packageArgs
+`,
+  );
+  console.log(`${t.name}: ${tag} -> Formula/${t.name}.rb, bucket/${t.name}.json, winget ${id} ${version}, chocolatey/${t.name}`);
   wrote++;
 }
 console.log(`${wrote} tool(s) rendered`);

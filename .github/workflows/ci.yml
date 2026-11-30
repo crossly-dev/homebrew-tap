@@ -28,7 +28,7 @@ jobs:
         run: |
           node scripts/render-manifests.mjs
           git status --short
-          git diff --exit-code -- Formula bucket winget
+          git diff --exit-code -- Formula bucket winget chocolatey
       - name: scoop manifests point at downloadable assets
         run: |
           for m in bucket/*.json; do
