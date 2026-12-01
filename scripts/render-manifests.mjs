@@ -10,6 +10,7 @@
  *   bucket/<name>.json                                          Scoop (Windows x64)
  *   winget/manifests/c/Crossly/<Id>/<version>/*.yaml            winget, submitted by hand (see README)
  *   chocolatey/<name>/<name>.nuspec + tools/chocolateyinstall.ps1   Chocolatey, pushed by release.yml
+ *   snap/<name>/snapcraft.yaml                                  Snap Store (linux amd64/arm64), built by ci.yml + release.yml
  *
  * Idempotent: the output depends only on the releases, so CI can re-run it and `git diff --exit-code`.
  */
@@ -197,7 +198,60 @@ $packageArgs = @{
 Install-ChocolateyZipPackage @packageArgs
 `,
   );
-  console.log(`${t.name}: ${tag} -> Formula/${t.name}.rb, bucket/${t.name}.json, winget ${id} ${version}, chocolatey/${t.name}`);
+  // ── Snap (Snap Store; built and published by release.yml when vars.PUBLISH_SNAP is 'true', built by ci.yml) ──
+  // The dump plugin unpacks the release tarball for the arch being built (snapcraft builds natively: amd64 on
+  // ubuntu-latest, arm64 on ubuntu-24.04-arm) and checks its SHA256 from SHA256SUMS.
+  const snapArch = { amd64: 'linux-x64', arm64: 'linux-arm64' };
+  const sdir = join(ROOT, 'snap', t.name);
+  mkdirSync(sdir, { recursive: true });
+  const indent = (s, n) => s.split('\n').map((l) => (l ? ' '.repeat(n) + l : l)).join('\n');
+  writeFileSync(
+    join(sdir, 'snapcraft.yaml'),
+    `# ${header}
+name: ${t.name}
+base: core24
+version: '${version}'
+title: ${JSON.stringify(t.title)}
+summary: ${JSON.stringify(t.formulaDesc ?? t.description)}
+description: |
+${indent(t.details.join('\n'), 2)}
+license: MIT
+website: ${t.homepage}
+source-code: ${t.source}
+issues: https://github.com/crossly-dev/crossly-cli/issues
+contact: https://github.com/crossly-dev/crossly-cli/issues
+grade: stable
+confinement: strict
+
+platforms:
+${Object.keys(snapArch)
+  .map((a) => `  ${a}:\n    build-on: [${a}]\n    build-for: [${a}]`)
+  .join('\n')}
+
+parts:
+  ${t.name}:
+    plugin: dump
+    source:
+${Object.entries(snapArch)
+  .map(([a, target]) => `      - on ${a}: ${dl(tag, file(target))}`)
+  .join('\n')}
+    source-type: tar
+    source-checksum:
+${Object.entries(snapArch)
+  .map(([a, target]) => `      - on ${a}: sha256/${need(target)}`)
+  .join('\n')}
+    organize:
+      ${t.bin}: bin/${t.bin}
+    prime:
+      - bin/${t.bin}
+
+apps:
+  ${t.bin}:
+    command: bin/${t.bin}
+    plugs: [network, home]
+`,
+  );
+  console.log(`${t.name}: ${tag} -> Formula/${t.name}.rb, bucket/${t.name}.json, winget ${id} ${version}, chocolatey/${t.name}, snap/${t.name}`);
   wrote++;
 }
 console.log(`${wrote} tool(s) rendered`);

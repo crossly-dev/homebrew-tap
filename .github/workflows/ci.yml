@@ -2,6 +2,7 @@
 #   - the manifests are exactly what scripts/render-manifests.mjs makes from the releases (no hand edits, no drift)
 #   - Homebrew style + audit on the formulae, Scoop manifests parse and point at real assets
 #   - a test build of every CLI for linux-x64 (compile + verify), so a change to build.mjs is caught before a release
+#   - the snaps built from snap/<name>/snapcraft.yaml on amd64 and arm64, installed and run (never published here)
 name: ci
 
 on:
@@ -28,7 +29,7 @@ jobs:
         run: |
           node scripts/render-manifests.mjs
           git status --short
-          git diff --exit-code -- Formula bucket winget chocolatey
+          git diff --exit-code -- Formula bucket winget chocolatey snap
       - name: scoop manifests point at downloadable assets
         run: |
           for m in bucket/*.json; do
@@ -75,3 +76,32 @@ jobs:
           npm_name=$(jq -r --arg t "${{ matrix.tool }}" '.tools[] | select(.name == $t) | .npm' tools.json)
           version=$(npm view "$npm_name" version)
           node scripts/build.mjs --tool "${{ matrix.tool }}" --version "$version" --target linux-x64 --out dist
+
+  snap:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [crossly, crossly-buyer]
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    name: snap ${{ matrix.tool }} ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: snapcore/action-build@v1
+        id: build
+        with:
+          path: snap/${{ matrix.tool }}
+      - name: install and run
+        env:
+          SNAP_FILE: ${{ steps.build.outputs.snap }}
+          TOOL: ${{ matrix.tool }}
+        run: |
+          sudo snap install --dangerous "$SNAP_FILE"
+          snap info --verbose "$SNAP_FILE" | head -20
+          want=$(grep -oP "^version: '\K[^']+" "snap/$TOOL/snapcraft.yaml")
+          got=$("/snap/bin/$TOOL" --version)
+          echo "$TOOL --version: $got"
+          [ "$got" = "$want" ] || { echo "expected $want"; exit 1; }
+          "/snap/bin/$TOOL" --help > /dev/null
+          sudo snap remove "$TOOL"

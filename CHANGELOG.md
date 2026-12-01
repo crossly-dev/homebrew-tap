@@ -16,3 +16,7 @@ package and [crossly-dev/crossly-cli](https://github.com/crossly-dev/crossly-cli
 - Chocolatey packages `crossly` and `crossly-buyer` (download-on-install from the release zip, SHA256-checked),
   rendered with the other manifests and pushed to the community repository by the release workflow
   (`vars.PUBLISH_CHOCO`, secret `CHOCO_API_KEY`; `choco_only` dispatch pushes the current releases).
+- Snaps `crossly` and `crossly-buyer` (core24, strict, amd64 + arm64) from the release tarballs, rendered with the
+  other manifests, built and install-tested by CI on every push, and published to the Snap Store's stable channel by
+  the release workflow (`vars.PUBLISH_SNAP`, secret `SNAPCRAFT_STORE_CREDENTIALS`; `snap_only` dispatch publishes the
+  current releases).

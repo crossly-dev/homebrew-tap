@@ -1,4 +1,4 @@
-# Crossly tap: single-binary CLIs for Homebrew, Scoop, Chocolatey and winget
+# Crossly tap: single-binary CLIs for Homebrew, Scoop, Chocolatey, winget and Snap
 
 [![release](https://github.com/crossly-dev/homebrew-tap/actions/workflows/release.yml/badge.svg)](https://github.com/crossly-dev/homebrew-tap/actions/workflows/release.yml) [![install-test](https://github.com/crossly-dev/homebrew-tap/actions/workflows/install-test.yml/badge.svg)](https://github.com/crossly-dev/homebrew-tap/actions/workflows/install-test.yml) [![ci](https://github.com/crossly-dev/homebrew-tap/actions/workflows/ci.yml/badge.svg)](https://github.com/crossly-dev/homebrew-tap/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@crossly/cli?label=%40crossly%2Fcli)](https://www.npmjs.com/package/@crossly/cli) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -31,6 +31,13 @@ scoop install crossly/crossly-buyer
 ```powershell
 choco install crossly
 choco install crossly-buyer
+```
+
+**Snap** (Linux x64 + arm64), once the snaps are published to the Snap Store:
+
+```sh
+sudo snap install crossly
+sudo snap install crossly-buyer
 ```
 
 **Direct download**: every [release](https://github.com/crossly-dev/homebrew-tap/releases) has
@@ -108,6 +115,21 @@ When the repository variable `PUBLISH_CHOCO` is `true`, the release workflow pac
 Every version then goes through Chocolatey's automated validation and verification and a human moderator before it is
 listed. To push the current releases without building: run the release workflow with `choco_only`.
 
+## Snap
+
+[`snap/<name>/snapcraft.yaml`](snap) packages each CLI for the [Snap Store](https://snapcraft.io) (`base: core24`,
+strict confinement with the `network` and `home` plugs, amd64 and arm64). The dump part unpacks the release's
+`linux-x64` / `linux-arm64` tarball and checks its SHA256; it is rendered from the releases like the other manifests.
+[`ci.yml`](.github/workflows/ci.yml) builds every snap on both architectures on each push, installs it and runs
+`--version` and `--help`; nothing is published from CI.
+
+When the repository variable `PUBLISH_SNAP` is `true`, the release workflow builds, install-tests and publishes each
+newly released CLI to the `stable` channel with the `SNAPCRAFT_STORE_CREDENTIALS` secret. To publish the current
+releases without building: run the release workflow with `snap_only`. One-time setup: register the names
+`crossly` and `crossly-buyer` in the Snap Store (`snapcraft register <name>`), export credentials with
+`snapcraft export-login --snaps crossly,crossly-buyer --acls package_access,package_push,package_update,package_release -`
+into the `SNAPCRAFT_STORE_CREDENTIALS` secret, then set `PUBLISH_SNAP` to `true`.
+
 ## Layout
 
 | path | |
@@ -115,8 +137,8 @@ listed. To push the current releases without building: run the release workflow 
 | `tools.json` | the CLIs and the five targets (runner, bun target, archive type) |
 | `scripts/check-npm.mjs` | which npm versions are not released yet |
 | `scripts/build.mjs` | install from npm, compile, sign, verify against Node, archive |
-| `scripts/render-manifests.mjs` | Homebrew formulae, Scoop, winget and Chocolatey manifests from the releases |
-| `Formula/`, `bucket/`, `winget/`, `chocolatey/` | generated; edits are overwritten by the next release |
+| `scripts/render-manifests.mjs` | Homebrew formulae, Scoop, winget, Chocolatey and Snap manifests from the releases |
+| `Formula/`, `bucket/`, `winget/`, `chocolatey/`, `snap/` | generated; edits are overwritten by the next release |
 
 The CLIs' source is [crossly-dev/crossly-cli](https://github.com/crossly-dev/crossly-cli); report CLI bugs there and
 packaging bugs here. Security reports:

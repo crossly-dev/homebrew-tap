@@ -2,6 +2,8 @@
 # this repo's Homebrew formulae, Scoop manifests and winget manifests: all with this repository's own GITHUB_TOKEN.
 # When vars.PUBLISH_CHOCO is 'true', each release is also packed and pushed to the Chocolatey community repository
 # (secret CHOCO_API_KEY); dispatch with choco_only to push the current releases without building.
+# When vars.PUBLISH_SNAP is 'true', each release is also built as a snap (amd64 + arm64) and published to the Snap
+# Store's stable channel (secret SNAPCRAFT_STORE_CREDENTIALS); dispatch with snap_only to publish the current releases.
 #
 # Daily and on dispatch: scripts/check-npm.mjs lists each tools.json CLI whose npm `latest` has no <name>-v<version>
 # release here. Each is compiled with `bun build --compile` NATIVELY on its own runner OS (5 targets) and verified
@@ -28,6 +30,10 @@ on:
         description: Build nothing; pack and push the chocolatey/ packages as committed (the current releases) to Chocolatey
         type: boolean
         default: false
+      snap_only:
+        description: Build nothing; build and publish the snap/ packages as committed (the current releases) to the Snap Store
+        type: boolean
+        default: false
 
 concurrency:
   group: release
@@ -44,6 +50,7 @@ jobs:
       builds: ${{ steps.check.outputs.builds }}
       any: ${{ steps.check.outputs.any }}
       targets: ${{ steps.targets.outputs.targets }}
+      names: ${{ steps.targets.outputs.names }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -56,11 +63,15 @@ jobs:
           FORCE: ${{ inputs.force && 'true' || 'false' }}
         run: node scripts/check-npm.mjs
       - id: targets
-        run: echo "targets=$(node -p 'JSON.stringify(require("./tools.json").targets)')" >> "$GITHUB_OUTPUT"
+        env:
+          ONLY: ${{ inputs.tool || 'all' }}
+        run: |
+          echo "targets=$(node -p 'JSON.stringify(require("./tools.json").targets)')" >> "$GITHUB_OUTPUT"
+          echo "names=$(node -p 'JSON.stringify(require("./tools.json").tools.map((t) => t.name).filter((n) => process.env.ONLY === "all" || n === process.env.ONLY))')" >> "$GITHUB_OUTPUT"
 
   build:
     needs: check
-    if: needs.check.outputs.any == 'true' && !inputs.choco_only
+    if: needs.check.outputs.any == 'true' && !inputs.choco_only && !inputs.snap_only
     strategy:
       fail-fast: false
       matrix:
@@ -172,7 +183,7 @@ jobs:
         run: node scripts/render-manifests.mjs
       - name: commit
         run: |
-          git add Formula bucket winget chocolatey
+          git add Formula bucket winget chocolatey snap
           if git diff --cached --quiet; then echo "manifests already current"; exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -234,6 +245,49 @@ jobs:
             if ($code) { throw "choco push $name $version failed" }
             Write-Host "::notice::pushed $name ${version}: https://community.chocolatey.org/packages/$name/$version (automated validation, verification, then human moderation)"
           }
+
+  # Snap Store (https://snapcraft.io/<name>). Runs when vars.PUBLISH_SNAP is 'true': after a release (the tools just
+  # released, from the freshly committed snap/ folder), or on dispatch with snap_only (the selected tools at their
+  # current release). Each snap is built natively on its arch (the dump part fetches the release tarball and checks
+  # its SHA256), installed and run before it is published to the stable channel. The names must first be registered
+  # in the store by the account whose credentials are in SNAPCRAFT_STORE_CREDENTIALS.
+  snap:
+    needs: [check, manifests]
+    if: >-
+      always() && vars.PUBLISH_SNAP == 'true' && needs.check.result == 'success' &&
+      (inputs.snap_only || needs.manifests.result == 'success')
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: ${{ fromJSON(inputs.snap_only && needs.check.outputs.names || toJSON(fromJSON(needs.check.outputs.builds).*.name)) }}
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    name: snap ${{ matrix.tool }} ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: snapcore/action-build@v1
+        id: build
+        with:
+          path: snap/${{ matrix.tool }}
+      - name: install and run
+        env:
+          SNAP_FILE: ${{ steps.build.outputs.snap }}
+          TOOL: ${{ matrix.tool }}
+        run: |
+          sudo snap install --dangerous "$SNAP_FILE"
+          want=$(grep -oP "^version: '\K[^']+" "snap/$TOOL/snapcraft.yaml")
+          got=$("/snap/bin/$TOOL" --version)
+          [ "$got" = "$want" ] || { echo "$TOOL --version printed '$got', expected $want"; exit 1; }
+          sudo snap remove "$TOOL"
+      - uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: stable
 
   install-test:
     needs: manifests
