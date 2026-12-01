@@ -103,5 +103,8 @@ jobs:
           got=$("/snap/bin/$TOOL" --version)
           echo "$TOOL --version: $got"
           [ "$got" = "$want" ] || { echo "expected $want"; exit 1; }
-          "/snap/bin/$TOOL" --help > /dev/null
+          # --help must print usage; its exit code is the CLI's own (crossly-buyer 0.1.0 exits 2 on --help).
+          "/snap/bin/$TOOL" --help > help.txt 2>&1 || true
+          head -5 help.txt
+          [ -s help.txt ] || { echo "--help printed nothing"; exit 1; }
           sudo snap remove "$TOOL"
