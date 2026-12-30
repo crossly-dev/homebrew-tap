@@ -61,6 +61,30 @@ package.
 
 Then `crossly login` (or set `CROSSLY_PAT`) and `crossly --help`.
 
+## Desktop app
+
+The Crossly seller desktop app (Windows 10/11, 64-bit) is packaged here too. Its installers are built and released on
+[crossly-dev/crossly-releases](https://github.com/crossly-dev/crossly-releases); this repo only holds the manifests,
+written by [`scripts/render-desktop.mjs`](https://github.com/crossly-dev/homebrew-tap/blob/main/scripts/render-desktop.mjs) from the newest `desktop-v<version>` release.
+
+**Scoop**:
+
+```powershell
+scoop bucket add crossly https://github.com/crossly-dev/homebrew-tap
+scoop install crossly/crossly-desktop
+```
+
+**Chocolatey**, once the community moderators approve each version: `choco install crossly-desktop`
+
+**winget**, once the manifest is merged into microsoft/winget-pkgs: `winget install Crossly.Desktop`
+
+**Direct download**: [crossly.net/downloads](https://crossly.net/downloads).
+
+The [`desktop` workflow](https://github.com/crossly-dev/homebrew-tap/blob/main/.github/workflows/desktop.yml) installs each package for real on a clean Windows runner
+(Scoop: install, start the app, uninstall; Chocolatey: pack, install from the local `.nupkg`, uninstall), re-renders
+the manifests daily, and pushes the Chocolatey package on dispatch with `publish_choco`. There is no macOS or Linux
+package yet: the app is released for Windows only.
+
 ## Overview
 
 The [Crossly](https://crossly.net) command-line tools as single-file executables: no Node.js needed.
@@ -154,6 +178,7 @@ into the `SNAPCRAFT_STORE_CREDENTIALS` secret, then set `PUBLISH_SNAP` to `true`
 | `scripts/check-npm.mjs` | which npm versions are not released yet |
 | `scripts/build.mjs` | install from npm, compile, sign, verify against Node, archive |
 | `scripts/render-manifests.mjs` | Homebrew formulae, Scoop, winget, Chocolatey and Snap manifests from the releases |
+| `scripts/render-desktop.mjs` | the desktop app's Scoop, winget and Chocolatey manifests, from crossly-releases |
 | `Formula/`, `bucket/`, `winget/`, `chocolatey/`, `snap/` | generated; edits are overwritten by the next release |
 
 The CLIs' source is [crossly-dev/crossly-cli](https://github.com/crossly-dev/crossly-cli); report CLI bugs there and
