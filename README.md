@@ -63,7 +63,7 @@ Then `crossly login` (or set `CROSSLY_PAT`) and `crossly --help`.
 
 ## Desktop app
 
-The Crossly seller desktop app (Windows 10/11, 64-bit) is packaged here too. Its installers are built and released on
+The Crossly seller desktop app (Windows 10/11 64-bit, and Linux x64) is packaged here too. Its installers are built and released on
 [crossly-dev/crossly-releases](https://github.com/crossly-dev/crossly-releases); this repo only holds the manifests,
 written by [`scripts/render-desktop.mjs`](https://github.com/crossly-dev/homebrew-tap/blob/main/scripts/render-desktop.mjs) from the newest `desktop-v<version>` release.
 
@@ -77,6 +77,23 @@ scoop install crossly/crossly-desktop
 **Chocolatey**, once the community moderators approve each version: `choco install crossly-desktop`
 
 **winget**, once the manifest is merged into microsoft/winget-pkgs: `winget install Crossly.Desktop`
+
+**Linux** (x64). The [desktop-v0.1.2](https://github.com/crossly-dev/crossly-releases/releases/tag/desktop-v0.1.2) release has a
+`.deb` (Debian, Ubuntu), an `.rpm` (Fedora, openSUSE) and an AppImage:
+
+```sh
+sudo apt install ./Crossly_0.1.2_amd64.deb        # or: sudo dnf install ./Crossly-0.1.2-1.x86_64.rpm
+```
+
+**Arch Linux**: [`aur/crossly-desktop-bin`](https://github.com/crossly-dev/homebrew-tap/tree/main/aur/crossly-desktop-bin) is the
+`PKGBUILD` (it repackages the `.deb`). Until it is on the AUR: download the folder and run `makepkg -si` in it.
+
+**Snap**: [`snap/crossly-desktop`](https://github.com/crossly-dev/homebrew-tap/tree/main/snap/crossly-desktop) builds the snap from
+the same `.deb`; `sudo snap install crossly-desktop` works once it is published to the Snap Store.
+
+Every Linux package is installed and started on each change by the
+[desktop workflow](https://github.com/crossly-dev/homebrew-tap/actions/workflows/desktop.yml). A macOS build and its Homebrew
+cask are not released yet.
 
 **Direct download**: [crossly.net/downloads](https://crossly.net/downloads).
 
@@ -178,8 +195,9 @@ into the `SNAPCRAFT_STORE_CREDENTIALS` secret, then set `PUBLISH_SNAP` to `true`
 | `scripts/check-npm.mjs` | which npm versions are not released yet |
 | `scripts/build.mjs` | install from npm, compile, sign, verify against Node, archive |
 | `scripts/render-manifests.mjs` | Homebrew formulae, Scoop, winget, Chocolatey and Snap manifests from the releases |
-| `scripts/render-desktop.mjs` | the desktop app's Scoop, winget and Chocolatey manifests, from crossly-releases |
-| `Formula/`, `bucket/`, `winget/`, `chocolatey/`, `snap/` | generated; edits are overwritten by the next release |
+| `scripts/render-desktop.mjs` | the desktop app's Scoop, winget, Chocolatey, snap, AUR and cask manifests, from crossly-releases |
+| `scripts/linux-launch-test.sh` | starts the desktop app without a screen and checks its window (used by `desktop.yml`) |
+| `Formula/`, `bucket/`, `winget/`, `chocolatey/`, `snap/`, `aur/` | generated; edits are overwritten by the next release |
 
 The CLIs' source is [crossly-dev/crossly-cli](https://github.com/crossly-dev/crossly-cli); report CLI bugs there and
 packaging bugs here. Security reports:
