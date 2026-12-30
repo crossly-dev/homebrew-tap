@@ -89,16 +89,16 @@ jobs:
           scoop install "$PWD\bucket\crossly-desktop.json"
           $dir = "$env:USERPROFILE\scoop\apps\crossly-desktop\current"
           Get-ChildItem $dir | Format-Table Name, Length
-          $exe = Join-Path $dir 'Crossly.exe'
-          if (-not (Test-Path $exe)) { throw "no Crossly.exe in $dir" }
+          $exe = Join-Path $dir 'crossly-desktop.exe'
+          if (-not (Test-Path $exe)) { throw "no crossly-desktop.exe in $dir" }
           $p = Start-Process $exe -PassThru
           Start-Sleep -Seconds 25
-          if ($p.HasExited) { throw "Crossly.exe exited within 25 s (exit code $($p.ExitCode))" }
-          Write-Host "Crossly.exe is running (pid $($p.Id))"
+          if ($p.HasExited) { throw "crossly-desktop.exe exited within 25 s (exit code $($p.ExitCode))" }
+          Write-Host "crossly-desktop.exe is running (pid $($p.Id))"
           Get-Process | Where-Object { $_.Path -like "$env:USERPROFILE\scoop\apps\crossly-desktop\*" } | Stop-Process -Force
           Start-Sleep -Seconds 3
           scoop uninstall crossly-desktop
-          if (Test-Path $exe) { throw 'Crossly.exe is still there after the uninstall' }
+          if (Test-Path $exe) { throw 'crossly-desktop.exe is still there after the uninstall' }
 
   chocolatey:
     needs: render
