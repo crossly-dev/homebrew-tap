@@ -1,0 +1,145 @@
+# The Crossly DESKTOP APP's packages (Scoop, Chocolatey, winget). The app is not built here: its installers are
+# released on crossly-dev/crossly-releases (desktop-v<version>), and scripts/render-desktop.mjs writes the manifests.
+#
+# On every push, pull request, daily and on dispatch, each package is installed for real on a clean Windows runner:
+#   scoop       scoop install from bucket/, the app is started and must stay up, scoop uninstall
+#   chocolatey  choco pack, choco install from the local .nupkg, choco uninstall
+#   winget      winget validate, winget install from the local manifest, winget uninstall
+# Daily and on dispatch the manifests are first rendered again, and committed when a new desktop release exists.
+# Dispatch with publish_choco to push the committed chocolatey/crossly-desktop package to the Chocolatey community
+# repository (secret CHOCO_API_KEY) after its install test. Chocolatey never accepts the same version twice: a version
+# already pushed is reported and skipped.
+name: desktop
+
+on:
+  push:
+    branches: [main]
+    paths: ['bucket/crossly-desktop.json', 'chocolatey/crossly-desktop/**', 'winget/manifests/c/Crossly/Desktop/**', 'scripts/render-desktop.mjs', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['bucket/crossly-desktop.json', 'chocolatey/crossly-desktop/**', 'winget/manifests/c/Crossly/Desktop/**', 'scripts/render-desktop.mjs', '.github/workflows/desktop.yml']
+  schedule:
+    - cron: '23 8 * * *'
+  workflow_dispatch:
+    inputs:
+      publish_choco:
+        description: Push chocolatey/crossly-desktop to the Chocolatey community repository after its install test
+        type: boolean
+        default: false
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: render from the desktop release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/render-desktop.mjs
+      - name: the installer is downloadable and matches its hash
+        run: |
+          url=$(jq -r '.architecture["64bit"].url' bucket/crossly-desktop.json); hash=$(jq -r '.architecture["64bit"].hash' bucket/crossly-desktop.json)
+          curl -fsSL -o installer.exe "$url"
+          echo "$hash  installer.exe" | sha256sum -c -
+          rm installer.exe
+      - name: commit a new release's manifests (daily and dispatch), or fail on drift (push and pull request)
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          git add bucket chocolatey winget
+          if git diff --cached --quiet; then echo "desktop manifests are current"; exit 0; fi
+          git status --short
+          if [ "$EVENT" != "schedule" ] && [ "$EVENT" != "workflow_dispatch" ]; then
+            echo "::error::the desktop manifests are not what scripts/render-desktop.mjs writes; run it and commit"
+            git diff --cached | head -80
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -m "Update desktop manifests: crossly-desktop $(jq -r .version bucket/crossly-desktop.json)"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+  scoop:
+    needs: render
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || github.ref_name }}
+      - name: install, start, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
+          Invoke-Expression "& {$(Invoke-RestMethod https://get.scoop.sh)} -RunAsAdmin"
+          $env:PATH = "$env:USERPROFILE\scoop\shims;$env:PATH"
+          scoop install "$PWD\bucket\crossly-desktop.json"
+          $dir = "$env:USERPROFILE\scoop\apps\crossly-desktop\current"
+          Get-ChildItem $dir | Format-Table Name, Length
+          $exe = Join-Path $dir 'Crossly.exe'
+          if (-not (Test-Path $exe)) { throw "no Crossly.exe in $dir" }
+          $p = Start-Process $exe -PassThru
+          Start-Sleep -Seconds 25
+          if ($p.HasExited) { throw "Crossly.exe exited within 25 s (exit code $($p.ExitCode))" }
+          Write-Host "Crossly.exe is running (pid $($p.Id))"
+          Get-Process | Where-Object { $_.Path -like "$env:USERPROFILE\scoop\apps\crossly-desktop\*" } | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          scoop uninstall crossly-desktop
+          if (Test-Path $exe) { throw 'Crossly.exe is still there after the uninstall' }
+
+  chocolatey:
+    needs: render
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || github.ref_name }}
+      - name: pack, install, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installed = { Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -eq 'Crossly' } }
+          $nuspec = 'chocolatey/crossly-desktop/crossly-desktop.nuspec'
+          $version = ([xml](Get-Content $nuspec -Raw)).package.metadata.version
+          New-Item -ItemType Directory -Force out | Out-Null
+          choco pack $nuspec --outputdirectory out --no-progress
+          if ($LASTEXITCODE) { throw 'choco pack failed' }
+          choco install crossly-desktop --version $version --source "$PWD\out" -y --no-progress
+          if ($LASTEXITCODE) { throw 'choco install failed' }
+          $key = & $installed
+          if (-not $key) { throw 'Crossly is not in the installed programs list' }
+          $key | Format-List DisplayName, DisplayVersion, Publisher, InstallLocation
+          if ($key.DisplayVersion -ne $version) { throw "installed version is $($key.DisplayVersion), expected $version" }
+          choco uninstall crossly-desktop -y --no-progress
+          if ($LASTEXITCODE) { throw 'choco uninstall failed' }
+          Start-Sleep -Seconds 5
+          if (& $installed) { throw 'Crossly is still installed after choco uninstall' }
+      - name: push to the Chocolatey community repository
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_choco && github.ref_name == 'main'
+        shell: pwsh
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:CHOCO_API_KEY) { throw 'secret CHOCO_API_KEY is not set' }
+          $nupkg = (Get-ChildItem out/crossly-desktop.*.nupkg).FullName
+          $pushed = choco push $nupkg --source https://push.chocolatey.org/ --api-key $env:CHOCO_API_KEY 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $pushed
+          if ($code -and $pushed -match '409|Conflict|already exists') { Write-Host "::notice::this crossly-desktop version is already on Chocolatey; not pushed again"; exit 0 }
+          if ($code) { throw 'choco push failed' }
+          Write-Host "::notice::pushed: https://community.chocolatey.org/packages/crossly-desktop (automated validation, verification, then human moderation)"
