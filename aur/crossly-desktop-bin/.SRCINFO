@@ -13,6 +13,6 @@ pkgbase = crossly-desktop-bin
 	options = !strip
 	options = !debug
 	source = crossly-desktop-bin-0.1.2.deb::https://github.com/crossly-dev/crossly-releases/releases/download/desktop-v0.1.2/Crossly_0.1.2_amd64.deb
-	sha256sums = 5243164eb7f9e5ca409d79268018b46b924ff4a93fca6ad30306506f8cd8f627
+	sha256sums = 4ffe5ecb4deedab5d66d4fc78e0526819fc47f3511f01139ef8ef95b2be120e9
 
 pkgname = crossly-desktop-bin

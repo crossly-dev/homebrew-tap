@@ -79,7 +79,7 @@ scoop install crossly/crossly-desktop
 **winget**, once the manifest is merged into microsoft/winget-pkgs: `winget install Crossly.Desktop`
 
 **Linux** (x64). The [desktop-v0.1.2](https://github.com/crossly-dev/crossly-releases/releases/tag/desktop-v0.1.2) release has a
-`.deb` (Debian, Ubuntu), an `.rpm` (Fedora, openSUSE) and an AppImage:
+`.deb` (Debian 12+, Ubuntu 22.04+), an `.rpm` (Fedora, openSUSE) and an AppImage (glibc 2.35 or newer):
 
 ```sh
 sudo apt install ./Crossly_0.1.2_amd64.deb        # or: sudo dnf install ./Crossly-0.1.2-1.x86_64.rpm
