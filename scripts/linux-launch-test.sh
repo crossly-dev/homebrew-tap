@@ -35,7 +35,7 @@ if [ -n "${LINK:-}" ]; then
   echo "handler of x-scheme-handler/crossly: $(xdg-mime query default x-scheme-handler/crossly 2>/dev/null)"
   gio open "$LINK" > app.log 2>&1 &
 else
-  want='^Crossly . Device$'
+  want='^Crossly .+ Device$'
   "$@" > app.log 2>&1 &
 fi
 sleep "$WAIT"
