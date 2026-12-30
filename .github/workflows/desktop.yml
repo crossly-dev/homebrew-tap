@@ -192,14 +192,14 @@ jobs:
           grep " $f\$" SHA256SUMS | sha256sum -c -
           echo "file=$f" >> "$GITHUB_OUTPUT"
           sudo apt-get update -q
-          sudo apt-get install -y -q xvfb xdotool dbus-daemon libglib2.0-bin xdg-utils
+          sudo apt-get install -y -q -o Acquire::Retries=5 -o Acquire::http::Timeout=30 xvfb xdotool dbus-daemon libglib2.0-bin xdg-utils
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: deb, install, start, open a link, uninstall
         if: matrix.kind == 'deb'
         env:
           FILE: ${{ steps.dl.outputs.file }}
         run: |
-          sudo apt-get install -y -q "./$FILE"
+          sudo apt-get install -y -q -o Acquire::Retries=5 -o Acquire::http::Timeout=30 "./$FILE"
           dpkg -s crossly | sed -n '1,12p'
           sh scripts/linux-launch-test.sh crossly-desktop
           LINK=crossly://open sh scripts/linux-launch-test.sh
@@ -211,7 +211,7 @@ jobs:
           FILE: ${{ steps.dl.outputs.file }}
         run: |
           # An AppImage leaves the graphics driver libraries to the system; a desktop has them, this runner does not.
-          sudo apt-get install -y -q libegl1 libgl1 libgles2
+          sudo apt-get install -y -q -o Acquire::Retries=5 -o Acquire::http::Timeout=30 libegl1 libgl1 libgles2
           chmod +x "$FILE"
           APPIMAGE_EXTRACT_AND_RUN=1 sh scripts/linux-launch-test.sh "./$FILE"
 
@@ -290,7 +290,7 @@ jobs:
           SNAP_FILE: ${{ steps.build.outputs.snap }}
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q xvfb xdotool dbus-daemon
+          sudo apt-get install -y -q -o Acquire::Retries=5 -o Acquire::http::Timeout=30 xvfb xdotool dbus-daemon
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo snap install --dangerous "$SNAP_FILE"
           snap info --verbose "$SNAP_FILE" | head -20
