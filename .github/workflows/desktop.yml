@@ -1,5 +1,9 @@
-# The Crossly DESKTOP APP's packages (Scoop, Chocolatey, winget). The app is not built here: its installers are
-# released on crossly-dev/crossly-releases (desktop-v<version>), and scripts/render-desktop.mjs writes the manifests.
+# The Crossly DESKTOP APP's packages (Scoop, Chocolatey, winget; snap and AUR on Linux; a Homebrew cask once a macOS
+# build is released). The app is not built here: its installers are released on crossly-dev/crossly-releases
+# (desktop-v<version>), and scripts/render-desktop.mjs writes the manifests.
+#
+# Linux (jobs linux, rpm, aur, snap): the released .deb, .rpm and AppImage, the AUR package built by makepkg and the
+# snap built by snapcraft are each installed and STARTED without a screen; the app must stay up and show its window.
 #
 # On every push, pull request, daily and on dispatch, each package is installed for real on a clean Windows runner:
 #   scoop       scoop install from bucket/, the app is started and must stay up, scoop uninstall
@@ -14,15 +18,19 @@ name: desktop
 on:
   push:
     branches: [main]
-    paths: ['bucket/crossly-desktop.json', 'chocolatey/crossly-desktop/**', 'winget/manifests/c/Crossly/Desktop/**', 'scripts/render-desktop.mjs', '.github/workflows/desktop.yml']
+    paths: ['bucket/crossly-desktop.json', 'chocolatey/crossly-desktop/**', 'winget/manifests/c/Crossly/Desktop/**', 'snap/crossly-desktop/**', 'aur/**', 'Casks/**', 'scripts/render-desktop.mjs', 'scripts/linux-launch-test.sh', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['bucket/crossly-desktop.json', 'chocolatey/crossly-desktop/**', 'winget/manifests/c/Crossly/Desktop/**', 'scripts/render-desktop.mjs', '.github/workflows/desktop.yml']
+    paths: ['bucket/crossly-desktop.json', 'chocolatey/crossly-desktop/**', 'winget/manifests/c/Crossly/Desktop/**', 'snap/crossly-desktop/**', 'aur/**', 'Casks/**', 'scripts/render-desktop.mjs', 'scripts/linux-launch-test.sh', '.github/workflows/desktop.yml']
   schedule:
     - cron: '23 8 * * *'
   workflow_dispatch:
     inputs:
       publish_choco:
         description: Push chocolatey/crossly-desktop to the Chocolatey community repository after its install test
+        type: boolean
+        default: false
+      publish_snap:
+        description: Publish the crossly-desktop snap to the Snap Store (stable) after its start test; the name must be registered first
         type: boolean
         default: false
 
@@ -39,6 +47,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    outputs:
+      linux: ${{ steps.has.outputs.linux }}
+      cask: ${{ steps.has.outputs.cask }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -48,6 +59,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/render-desktop.mjs
+      - name: which packages exist (a Linux package or a cask is written only when a release holds its files)
+        id: has
+        run: |
+          if [ -f aur/crossly-desktop-bin/PKGBUILD ] && [ -f snap/crossly-desktop/snapcraft.yaml ]; then echo "linux=true" >> "$GITHUB_OUTPUT"; fi
+          if [ -f Casks/crossly-desktop.rb ]; then echo "cask=true" >> "$GITHUB_OUTPUT"; fi
       - name: the installer is downloadable and matches its hash
         run: |
           url=$(jq -r '.architecture["64bit"].url' bucket/crossly-desktop.json); hash=$(jq -r '.architecture["64bit"].hash' bucket/crossly-desktop.json)
@@ -58,7 +74,8 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
         run: |
-          git add bucket chocolatey winget
+          git add bucket chocolatey winget snap/crossly-desktop aur
+          if [ -d Casks ]; then git add Casks; fi
           if git diff --cached --quiet; then echo "desktop manifests are current"; exit 0; fi
           git status --short
           if [ "$EVENT" != "schedule" ] && [ "$EVENT" != "workflow_dispatch" ]; then
@@ -143,3 +160,179 @@ jobs:
           if ($code -and $pushed -match '409|Conflict|already exists') { Write-Host "::notice::this crossly-desktop version is already on Chocolatey; not pushed again"; exit 0 }
           if ($code) { throw 'choco push failed' }
           Write-Host "::notice::pushed: https://community.chocolatey.org/packages/crossly-desktop (automated validation, verification, then human moderation)"
+
+  # ── Linux: the released packages are installed and STARTED on a machine with no screen (scripts/linux-launch-test.sh:
+  # the process must stay up and its window must appear), and a crossly:// link must reach the app through the
+  # installed desktop entry. The version tested is the one aur/crossly-desktop-bin/PKGBUILD names.
+  # `kernel.apparmor_restrict_unprivileged_userns=0` is for the hosted runner only: Ubuntu 24.04 runners refuse the
+  # user namespace WebKitGTK's sandbox needs, and the containers run privileged for the same reason.
+  linux:
+    needs: render
+    if: needs.render.outputs.linux == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [deb, appimage]
+        os: [ubuntu-22.04, ubuntu-24.04]
+    name: linux ${{ matrix.kind }} ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || github.ref_name }}
+      - name: download and check the hash
+        id: dl
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          v=$(grep -oP '^pkgver=\K.*' aur/crossly-desktop-bin/PKGBUILD)
+          base="https://github.com/crossly-dev/crossly-releases/releases/download/desktop-v$v"
+          case "$KIND" in deb) f="Crossly_${v}_amd64.deb" ;; appimage) f="Crossly_${v}_amd64.AppImage" ;; esac
+          curl -fsSLO "$base/$f"; curl -fsSLO "$base/SHA256SUMS"
+          grep " $f\$" SHA256SUMS | sha256sum -c -
+          echo "file=$f" >> "$GITHUB_OUTPUT"
+          sudo apt-get update -q
+          sudo apt-get install -y -q -o Acquire::Retries=5 -o Acquire::http::Timeout=30 xvfb xdotool dbus-daemon libglib2.0-bin xdg-utils desktop-file-utils
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true # the key exists from Ubuntu 24.04
+      - name: deb, install, start, open a link, uninstall
+        if: matrix.kind == 'deb'
+        env:
+          FILE: ${{ steps.dl.outputs.file }}
+        run: |
+          sudo apt-get install -y -q -o Acquire::Retries=5 -o Acquire::http::Timeout=30 "./$FILE"
+          dpkg -s crossly | sed -n '1,12p'
+          sh scripts/linux-launch-test.sh crossly-desktop
+          LINK=crossly://open sh scripts/linux-launch-test.sh
+          sudo apt-get remove -y -q crossly
+          if command -v crossly-desktop; then echo "::error::crossly-desktop is still there after the uninstall"; exit 1; fi
+      - name: AppImage, start
+        if: matrix.kind == 'appimage'
+        env:
+          FILE: ${{ steps.dl.outputs.file }}
+        run: |
+          # An AppImage leaves the graphics driver libraries to the system; a desktop has them, this runner does not.
+          sudo apt-get install -y -q -o Acquire::Retries=5 -o Acquire::http::Timeout=30 libegl1 libgl1 libgles2
+          chmod +x "$FILE"
+          APPIMAGE_EXTRACT_AND_RUN=1 sh scripts/linux-launch-test.sh "./$FILE"
+
+  rpm:
+    needs: render
+    if: needs.render.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora:latest
+      options: --privileged
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || github.ref_name }}
+      - name: install, start, open a link, uninstall
+        run: |
+          v=$(grep -oP '^pkgver=\K.*' aur/crossly-desktop-bin/PKGBUILD)
+          base="https://github.com/crossly-dev/crossly-releases/releases/download/desktop-v$v"
+          f="Crossly-${v}-1.x86_64.rpm"
+          curl -fsSLO "$base/$f"; curl -fsSLO "$base/SHA256SUMS"
+          grep " $f\$" SHA256SUMS | sha256sum -c -
+          dnf install -y -q "./$f" xorg-x11-server-Xvfb xdotool dbus-daemon procps-ng glib2 xdg-utils
+          rpm -qi crossly | sed -n '1,12p'
+          sh scripts/linux-launch-test.sh crossly-desktop
+          LINK=crossly://open sh scripts/linux-launch-test.sh
+          dnf remove -y -q crossly
+          if command -v crossly-desktop; then echo "::error::crossly-desktop is still there after the uninstall"; exit 1; fi
+
+  aur:
+    needs: render
+    if: needs.render.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:base-devel
+      options: --privileged
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || github.ref_name }}
+      - name: makepkg, install, start, uninstall
+        run: |
+          pacman -Syu --noconfirm --needed git sudo xorg-server-xvfb xdotool dbus glib2 procps-ng xdg-utils
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          cp -r aur/crossly-desktop-bin /home/builder/pkg
+          cp scripts/linux-launch-test.sh /home/builder/
+          chown -R builder /home/builder
+          cd /home/builder/pkg
+          sudo -u builder makepkg --printsrcinfo > /tmp/srcinfo
+          diff -u .SRCINFO /tmp/srcinfo || { echo "::error::aur/crossly-desktop-bin/.SRCINFO is not what makepkg --printsrcinfo writes"; exit 1; }
+          sudo -u builder makepkg -s --noconfirm
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          pacman -Qi crossly-desktop-bin | sed -n '1,12p'
+          cd /home/builder
+          sudo -u builder sh linux-launch-test.sh crossly-desktop
+          pacman -R --noconfirm crossly-desktop-bin
+          if command -v crossly-desktop; then echo "::error::crossly-desktop is still there after the uninstall"; exit 1; fi
+
+  snap:
+    needs: render
+    if: needs.render.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || github.ref_name }}
+      - uses: snapcore/action-build@v1
+        id: build
+        with:
+          path: snap/crossly-desktop
+      - name: install, start, uninstall
+        env:
+          SNAP_FILE: ${{ steps.build.outputs.snap }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q -o Acquire::Retries=5 -o Acquire::http::Timeout=30 xvfb xdotool dbus-daemon
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # A confined desktop app is tracked through the user's systemd session, which a hosted runner job lacks
+          # until lingering is on; the launch test then uses that session's bus.
+          sudo loginctl enable-linger "$(id -un)"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          for i in $(seq 1 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          sudo snap install --dangerous "$SNAP_FILE"
+          snap info --verbose "$SNAP_FILE" | head -20
+          snap connections crossly-desktop
+          sh scripts/linux-launch-test.sh snap run crossly-desktop
+          sudo snap remove crossly-desktop
+      - name: publish to the Snap Store
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_snap && github.ref_name == 'main'
+        uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: stable
+
+  # ── macOS: the cask exists only once a desktop release holds a .dmg (scripts/render-desktop.mjs). ──
+  cask:
+    needs: render
+    if: needs.render.outputs.cask == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || github.ref_name }}
+      - name: install, start, uninstall
+        run: |
+          brew tap-new --no-git crossly-dev/local > /dev/null
+          mkdir -p "$(brew --repository crossly-dev/local)/Casks"
+          cp Casks/crossly-desktop.rb "$(brew --repository crossly-dev/local)/Casks/"
+          brew install --cask crossly-dev/local/crossly-desktop
+          spctl --assess --type execute -vv /Applications/Crossly.app
+          open -a /Applications/Crossly.app
+          sleep 25
+          pgrep -x crossly-desktop || { echo "::error::Crossly is not running after 25 s"; exit 1; }
+          pkill -x crossly-desktop || true
+          brew uninstall --cask crossly-desktop
+          if [ -d /Applications/Crossly.app ]; then echo "::error::Crossly.app is still there after the uninstall"; exit 1; fi

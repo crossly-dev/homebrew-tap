@@ -1,0 +1,26 @@
+# What the Snap Store holds for the Crossly snaps: the names registered to the publishing account, and each snap's
+# channels and uploaded revisions with their review state. Read-only; run by hand when a snap does not appear.
+name: snap-status
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: names, channels and revisions
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          if [ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]; then echo "::error::secret SNAPCRAFT_STORE_CREDENTIALS is not set"; exit 1; fi
+          sudo snap install snapcraft --classic
+          echo "== registered names"; snapcraft names || true
+          for s in crossly crossly-buyer crossly-desktop; do
+            echo "== $s: channels"; snapcraft status "$s" || true
+            echo "== $s: revisions"; snapcraft revisions "$s" || true
+          done

@@ -1,0 +1,18 @@
+pkgbase = crossly-desktop-bin
+	pkgdesc = Crossly seller desktop app: list once, sell everywhere
+	pkgver = 0.1.2
+	pkgrel = 1
+	url = https://crossly.net
+	arch = x86_64
+	license = LicenseRef-Crossly
+	depends = webkit2gtk-4.1
+	depends = gtk3
+	depends = libayatana-appindicator
+	provides = crossly-desktop=0.1.2
+	conflicts = crossly-desktop
+	options = !strip
+	options = !debug
+	source = crossly-desktop-bin-0.1.2.deb::https://github.com/crossly-dev/crossly-releases/releases/download/desktop-v0.1.2/Crossly_0.1.2_amd64.deb
+	sha256sums = 4ffe5ecb4deedab5d66d4fc78e0526819fc47f3511f01139ef8ef95b2be120e9
+
+pkgname = crossly-desktop-bin
