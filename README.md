@@ -63,7 +63,7 @@ Then `crossly login` (or set `CROSSLY_PAT`) and `crossly --help`.
 
 ## Desktop app
 
-The Crossly seller desktop app (Windows 10/11 64-bit, and Linux x64) is packaged here too. Its installers are built and released on
+The Crossly seller desktop app (Windows 10/11 64-bit, and Linux x64) and, on Linux, the buyer app Crossly Shop are packaged here too. Its installers are built and released on
 [crossly-dev/crossly-releases](https://github.com/crossly-dev/crossly-releases); this repo only holds the manifests,
 written by [`scripts/render-desktop.mjs`](https://github.com/crossly-dev/homebrew-tap/blob/main/scripts/render-desktop.mjs) from the newest `desktop-v<version>` release.
 
@@ -78,18 +78,31 @@ scoop install crossly/crossly-desktop
 
 **winget**, once the manifest is merged into microsoft/winget-pkgs: `winget install Crossly.Desktop`
 
-**Linux** (x64). The [desktop-v0.1.2](https://github.com/crossly-dev/crossly-releases/releases/tag/desktop-v0.1.2) release has a
-`.deb` (Debian 12+, Ubuntu 22.04+), an `.rpm` (Fedora, openSUSE) and an AppImage (glibc 2.35 or newer):
+**Linux** (x64): the seller app `crossly` and the buyer app Crossly Shop, `crossly-shop`. Each release on crossly-releases
+(`desktop-v<version>`, `shop-desktop-v<version>`) has a `.deb`, an `.rpm` and an AppImage, built on Ubuntu 22.04 (glibc 2.35 or
+newer: Ubuntu 22.04, Debian 12, Fedora 36 and later).
+
+The signed package repository (key `58BC 8BD9 DC1C D04E 3CF6 58BA 5B28 86E7 A393 1432`) keeps them updated with the rest of the system:
 
 ```sh
-sudo apt install ./Crossly_0.1.2_amd64.deb        # or: sudo dnf install ./Crossly-0.1.2-1.x86_64.rpm
+# Ubuntu, Debian, Mint
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://cdn.crossly.net/linux/crossly-archive-keyring.gpg | sudo tee /etc/apt/keyrings/crossly.gpg > /dev/null
+echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/crossly.gpg] https://cdn.crossly.net/linux/apt stable main' | sudo tee /etc/apt/sources.list.d/crossly.list
+sudo apt update && sudo apt install crossly        # and/or crossly-shop
+
+# Fedora, RHEL, openSUSE
+sudo curl -fsSL -o /etc/yum.repos.d/crossly.repo https://cdn.crossly.net/linux/rpm/crossly.repo
+sudo dnf install crossly                             # and/or crossly-shop
 ```
 
-**Arch Linux**: [`aur/crossly-desktop-bin`](https://github.com/crossly-dev/homebrew-tap/tree/main/aur/crossly-desktop-bin) is the
-`PKGBUILD` (it repackages the `.deb`). Until it is on the AUR: download the folder and run `makepkg -si` in it.
+**Arch Linux**: [`aur/crossly-desktop-bin`](https://github.com/crossly-dev/homebrew-tap/tree/main/aur/crossly-desktop-bin) and
+[`aur/crossly-shop-bin`](https://github.com/crossly-dev/homebrew-tap/tree/main/aur/crossly-shop-bin) are the `PKGBUILD`s (they
+repackage the `.deb`). Until they are on the AUR: download the folder and run `makepkg -si` in it.
 
-**Snap**: [`snap/crossly-desktop`](https://github.com/crossly-dev/homebrew-tap/tree/main/snap/crossly-desktop) builds the snap from
-the same `.deb`; `sudo snap install crossly-desktop` works once it is published to the Snap Store.
+**Snap**: [`snap/crossly-desktop`](https://github.com/crossly-dev/homebrew-tap/tree/main/snap/crossly-desktop) and
+[`snap/crossly-shop`](https://github.com/crossly-dev/homebrew-tap/tree/main/snap/crossly-shop) build the snaps from the same `.deb`s;
+`sudo snap install crossly-desktop` / `crossly-shop` work once they are published to the Snap Store.
 
 Every Linux package is installed and started on each change by the
 [desktop workflow](https://github.com/crossly-dev/homebrew-tap/actions/workflows/desktop.yml). A macOS build and its Homebrew

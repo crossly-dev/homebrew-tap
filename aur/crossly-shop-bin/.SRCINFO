@@ -1,0 +1,18 @@
+pkgbase = crossly-shop-bin
+	pkgdesc = Crossly Shop: browse and buy on Crossly from your desktop
+	pkgver = 0.1.2
+	pkgrel = 1
+	url = https://crossly.net/shop
+	arch = x86_64
+	license = LicenseRef-Crossly
+	depends = webkit2gtk-4.1
+	depends = gtk3
+	depends = libayatana-appindicator
+	provides = crossly-shop=0.1.2
+	conflicts = crossly-shop
+	options = !strip
+	options = !debug
+	source = crossly-shop-bin-0.1.2.deb::https://github.com/crossly-dev/crossly-releases/releases/download/shop-desktop-v0.1.2/Crossly-Shop_0.1.2_amd64.deb
+	sha256sums = 7cd0eb0344074593f3b4a7b16fad10797a15546d32ae811ef938f1e0b65b5e40
+
+pkgname = crossly-shop-bin
