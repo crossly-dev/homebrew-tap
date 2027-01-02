@@ -163,7 +163,8 @@ jobs:
 
   # ── Linux: the released packages of BOTH desktop apps (seller "Crossly", buyer "Crossly Shop") are installed and
   # STARTED on a machine with no screen (scripts/linux-launch-test.sh: the process must stay up and its window must
-  # appear), and a link must reach the app through the installed desktop entry. The versions tested are the ones
+  # appear), and a link must reach the app through the installed desktop entry (the seller's crossly://open/ names
+  # a page, so it opens the seller window; a bare crossly://open opens whatever a launch would: the Device window). The versions tested are the ones
   # aur/crossly-desktop-bin/PKGBUILD and aur/crossly-shop-bin/PKGBUILD name.
   # `kernel.apparmor_restrict_unprivileged_userns=0` is for the hosted runner only: Ubuntu 24.04 runners refuse the
   # user namespace WebKitGTK's sandbox needs, and the containers run privileged for the same reason.
@@ -177,7 +178,7 @@ jobs:
         kind: [deb, appimage]
         os: [ubuntu-22.04, ubuntu-24.04]
         include:
-          - { app: desktop, aur: crossly-desktop-bin, tag: desktop, pkg: crossly, bin: crossly-desktop, stem: Crossly, want: '^Crossly .+ Device$', link: 'crossly://open', linkwant: '^Crossly$' }
+          - { app: desktop, aur: crossly-desktop-bin, tag: desktop, pkg: crossly, bin: crossly-desktop, stem: Crossly, want: '^Crossly .+ Device$', link: 'crossly://open/', linkwant: '^Crossly$' }
           - { app: shop, aur: crossly-shop-bin, tag: shop-desktop, pkg: crossly-shop, bin: crossly-shop, stem: Crossly-Shop, want: '^Crossly Shop$', link: 'crossly-shop://open', linkwant: '^Crossly Shop$' }
     name: linux ${{ matrix.app }} ${{ matrix.kind }} ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -239,7 +240,7 @@ jobs:
       matrix:
         app: [desktop, shop]
         include:
-          - { app: desktop, aur: crossly-desktop-bin, tag: desktop, pkg: crossly, bin: crossly-desktop, stem: Crossly, want: '^Crossly .+ Device$', link: 'crossly://open', linkwant: '^Crossly$' }
+          - { app: desktop, aur: crossly-desktop-bin, tag: desktop, pkg: crossly, bin: crossly-desktop, stem: Crossly, want: '^Crossly .+ Device$', link: 'crossly://open/', linkwant: '^Crossly$' }
           - { app: shop, aur: crossly-shop-bin, tag: shop-desktop, pkg: crossly-shop, bin: crossly-shop, stem: Crossly-Shop, want: '^Crossly Shop$', link: 'crossly-shop://open', linkwant: '^Crossly Shop$' }
     name: rpm ${{ matrix.app }}
     runs-on: ubuntu-24.04
@@ -310,6 +311,9 @@ jobs:
           diff -u .SRCINFO /tmp/srcinfo || { echo "::error::aur/$AUR/.SRCINFO is not what makepkg --printsrcinfo writes"; exit 1; }
           sudo -u builder makepkg -s --noconfirm
           pacman -U --noconfirm ./*.pkg.tar.zst
+          # GTK loads icons through glycin, which sandboxes each image loader with bwrap in an unprivileged user
+          # namespace; the Ubuntu 24.04 host's AppArmor refuses those to the container unless this is off.
+          sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           pacman -Qi "$AUR" | sed -n '1,12p'
           cd /home/builder
           sudo -u builder env PROC="$PROC" WANT="$WANT" sh linux-launch-test.sh "$PROC"

@@ -2,7 +2,7 @@
 # Start the Crossly desktop app on a machine with no screen and require that it stays up and shows its window.
 #
 #   sh scripts/linux-launch-test.sh <command> [args...]      start the app: the "Crossly — Device" window must appear
-#   LINK=crossly://open sh scripts/linux-launch-test.sh      open a link through the installed desktop entry instead:
+#   LINK=crossly://open/ sh scripts/linux-launch-test.sh     open a link through the installed desktop entry instead:
 #                                                            the seller window ("Crossly") must appear
 #
 # Used by .github/workflows/desktop.yml for the .deb, .rpm, AppImage, AUR package and snap. Needs Xvfb, xdotool,
